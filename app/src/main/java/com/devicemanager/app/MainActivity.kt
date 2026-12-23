@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.view.Gravity
 import android.widget.*
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import org.json.JSONObject
 import java.net.URL
@@ -17,6 +18,10 @@ import java.net.HttpURLConnection
 class MainActivity : Activity() {
 
     private val api = "https://nosndbot.fadehost.app"
+    private val prefs by lazy {
+        getSharedPreferences("device_manager", Context.MODE_PRIVATE)
+    }
+
     private var deviceToken: String? = null
 
     private lateinit var info: TextView
@@ -25,43 +30,52 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val layout = LinearLayout(this)
-        layout.orientation = LinearLayout.VERTICAL
-        layout.setPadding(28, 35, 28, 28)
-        layout.setBackgroundColor(Color.rgb(15, 23, 42))
+        deviceToken = prefs.getString("device_token", null)
 
-        val title = TextView(this)
-        title.text = "Device Manager"
-        title.textSize = 28f
-        title.gravity = Gravity.CENTER
-        title.setTextColor(Color.WHITE)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 35, 28, 28)
+            setBackgroundColor(Color.rgb(15, 23, 42))
+        }
+
+        val title = TextView(this).apply {
+            text = "Device Manager"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+        }
         layout.addView(title)
 
-        info = TextView(this)
-        info.textSize = 17f
-        info.setTextColor(Color.WHITE)
-        info.setPadding(5, 30, 5, 25)
+        info = TextView(this).apply {
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(5, 30, 5, 25)
+        }
         layout.addView(info)
 
-        codeInput = EditText(this)
-        codeInput.hint = "أدخل رمز الربط من البوت"
-        codeInput.setSingleLine(true)
-        codeInput.setTextColor(Color.WHITE)
-        codeInput.setHintTextColor(Color.LTGRAY)
+        codeInput = EditText(this).apply {
+            hint = "أدخل رمز الربط من البوت"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
         layout.addView(codeInput)
 
-        val pairButton = Button(this)
-        pairButton.text = "ربط الجهاز"
+        val pairButton = Button(this).apply {
+            text = "ربط الجهاز"
+        }
         layout.addView(pairButton)
 
-        val refreshButton = Button(this)
-        refreshButton.text = "تحديث معلومات الجهاز"
+        val refreshButton = Button(this).apply {
+            text = "تحديث معلومات الجهاز"
+        }
         layout.addView(refreshButton)
 
         pairButton.setOnClickListener {
             val code = codeInput.text.toString().trim().uppercase()
+
             if (code.isEmpty()) {
-                info.text = "أدخل رمز الربط أولًا."
+                info.text = "أدخل رمز الربط أولاً."
             } else {
                 pairDevice(code)
             }
@@ -71,11 +85,16 @@ class MainActivity : Activity() {
             updateDevice()
         }
 
-        val scroll = ScrollView(this)
-        scroll.addView(layout)
-        setContentView(scroll)
+        setContentView(ScrollView(this).apply {
+            addView(layout)
+        })
 
         showLocalInfo()
+
+        if (deviceToken != null) {
+            codeInput.isEnabled = false
+            updateDevice()
+        }
     }
 
     private fun showLocalInfo() {
@@ -84,22 +103,31 @@ class MainActivity : Activity() {
 
         val battery = batteryManager.getIntProperty(
             BatteryManager.BATTERY_PROPERTY_CAPACITY
-        )
+        ).coerceIn(0, 100)
 
         val cm = getSystemService(
             Context.CONNECTIVITY_SERVICE
         ) as ConnectivityManager
 
-        val internet = cm.activeNetworkInfo?.isConnected == true
+        val network = cm.activeNetwork
+        val capabilities = network?.let {
+            cm.getNetworkCapabilities(it)
+        }
+
+        val internet = capabilities?.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_INTERNET
+        ) == true
 
         info.text = """
+            Device Manager
+
             حالة التطبيق: يعمل
             الشركة: ${Build.MANUFACTURER}
             الجهاز: ${Build.MODEL}
             Android: ${Build.VERSION.RELEASE}
             البطارية: $battery%
             الإنترنت: ${if (internet) "متصل" else "غير متصل"}
-            حالة الربط: غير مربوط
+            حالة الربط: ${if (deviceToken != null) "مرتبط" else "غير مربوط"}
         """.trimIndent()
     }
 
@@ -108,26 +136,28 @@ class MainActivity : Activity() {
 
         Thread {
             try {
-                val data = JSONObject()
-                data.put("code", code)
-                data.put("deviceName", Build.MODEL)
-                data.put("model", Build.MODEL)
-                data.put("androidVersion", Build.VERSION.RELEASE)
+                val data = JSONObject().apply {
+                    put("code", code)
+                    put("deviceName", Build.MODEL)
+                    put("model", Build.MODEL)
+                    put("manufacturer", Build.MANUFACTURER)
+                    put("androidVersion", Build.VERSION.RELEASE)
+                }
 
-                val response = request(
-                    "/api/pair",
-                    data,
-                    null
-                )
-
+                val response = request("/api/pair", data, null)
                 val result = JSONObject(response)
-                deviceToken = result.getString("deviceToken")
+                val token = result.getString("deviceToken")
+
+                prefs.edit()
+                    .putString("device_token", token)
+                    .apply()
+
+                deviceToken = token
 
                 runOnUiThread {
-                    info.text = "تم ربط الجهاز بنجاح! ✅"
                     codeInput.isEnabled = false
                     showLocalInfo()
-                    info.append("\nحالة الربط: متصل بالخادم")
+                    info.append("\nتم ربط الجهاز بنجاح ✅")
                 }
 
                 sendDeviceInfo()
@@ -141,8 +171,10 @@ class MainActivity : Activity() {
     }
 
     private fun updateDevice() {
-        if (deviceToken == null) {
-            info.text = "اربط الجهاز أولًا باستخدام رمز البوت."
+        val token = deviceToken
+
+        if (token == null) {
+            info.text = "اربط الجهاز أولاً باستخدام رمز البوت."
             return
         }
 
@@ -154,8 +186,9 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     showLocalInfo()
-                    info.append("\nحالة الربط: متصل بالخادم")
+                    info.append("\nحالة الربط: متصل بالخادم ✅")
                 }
+
             } catch (e: Exception) {
                 runOnUiThread {
                     info.text = "تعذر التحديث:\n${e.message}"
@@ -176,16 +209,27 @@ class MainActivity : Activity() {
             Context.CONNECTIVITY_SERVICE
         ) as ConnectivityManager
 
-        val internet = cm.activeNetworkInfo?.isConnected == true
+        val network = cm.activeNetwork
+        val capabilities = network?.let {
+            cm.getNetworkCapabilities(it)
+        }
 
-        val data = JSONObject()
-        data.put("battery", battery)
-        data.put("internet", internet)
+        val internet = capabilities?.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_INTERNET
+        ) == true
+
+        val data = JSONObject().apply {
+            put("battery", battery)
+            put("internet", internet)
+            put("model", Build.MODEL)
+            put("manufacturer", Build.MANUFACTURER)
+            put("androidVersion", Build.VERSION.RELEASE)
+        }
 
         request(
             "/api/device/update",
             data,
-            deviceToken
+            deviceToken ?: throw Exception("الجهاز غير مربوط")
         )
     }
 
@@ -194,6 +238,7 @@ class MainActivity : Activity() {
         data: JSONObject,
         token: String?
     ): String {
+
         val connection = URL(api + path)
             .openConnection() as HttpURLConnection
 
@@ -202,6 +247,7 @@ class MainActivity : Activity() {
             connection.connectTimeout = 15000
             connection.readTimeout = 15000
             connection.doOutput = true
+
             connection.setRequestProperty(
                 "Content-Type",
                 "application/json"
