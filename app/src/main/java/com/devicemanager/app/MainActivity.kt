@@ -1,6 +1,4 @@
-
 package com.devicemanager.app
-
 import android.app.Activity
 import android.os.Bundle
 import android.os.BatteryManager
@@ -15,9 +13,17 @@ import org.json.JSONObject
 import java.net.URL
 import java.net.HttpURLConnection
 
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
+
 class MainActivity : Activity() {
 
     private val api = "https://nosndbot.fadehost.app"
+
     private val prefs by lazy {
         getSharedPreferences("device_manager", Context.MODE_PRIVATE)
     }
@@ -93,8 +99,29 @@ class MainActivity : Activity() {
 
         if (deviceToken != null) {
             codeInput.isEnabled = false
+            scheduleMonitoring()
             updateDevice()
         }
+    }
+
+    private fun scheduleMonitoring() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val request =
+            PeriodicWorkRequestBuilder<DeviceWorker>(
+                15, TimeUnit.MINUTES
+            )
+                .setConstraints(constraints)
+                .build()
+
+        WorkManager.getInstance(applicationContext)
+            .enqueueUniquePeriodicWork(
+                "device_monitor",
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
     }
 
     private fun showLocalInfo() {
@@ -153,6 +180,8 @@ class MainActivity : Activity() {
                     .apply()
 
                 deviceToken = token
+
+                scheduleMonitoring()
 
                 runOnUiThread {
                     codeInput.isEnabled = false
