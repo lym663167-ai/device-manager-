@@ -4,7 +4,10 @@ import android.os.Bundle
 import android.os.BatteryManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.widget.*
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -12,110 +15,167 @@ import android.os.Build
 import org.json.JSONObject
 import java.net.URL
 import java.net.HttpURLConnection
-
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
-
 class MainActivity : Activity() {
-
     private val api = "https://nosndbot.fadehost.app"
-
     private val prefs by lazy {
         getSharedPreferences("device_manager", Context.MODE_PRIVATE)
     }
-
     private var deviceToken: String? = null
-
     private lateinit var info: TextView
     private lateinit var codeInput: EditText
-
+    private lateinit var pairButton: Button
+    private lateinit var refreshButton: Button
+    private val backgroundColor = Color.rgb(12, 18, 32)
+    private val cardColor = Color.rgb(25, 35, 55)
+    private val goldColor = Color.rgb(220, 170, 65)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         deviceToken = prefs.getString("device_token", null)
-
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 35, 28, 28)
-            setBackgroundColor(Color.rgb(15, 23, 42))
+            setPadding(dp(22), dp(35), dp(22), dp(25))
+            setBackgroundColor(backgroundColor)
         }
-
         val title = TextView(this).apply {
-            text = "Device Manager"
-            textSize = 28f
+            text = "أبو صقر 715"
+            textSize = 30f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(goldColor)
+            typeface = Typeface.DEFAULT_BOLD
         }
         layout.addView(title)
-
+        val subtitle = TextView(this).apply {
+            text = "إدارة ومراقبة الجهاز"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(8), 0, dp(25))
+        }
+        layout.addView(subtitle)
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = roundedBackground(cardColor, 18)
+        }
+        val infoTitle = TextView(this).apply {
+            text = "معلومات الجهاز"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(goldColor)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        infoCard.addView(infoTitle)
         info = TextView(this).apply {
             textSize = 16f
             setTextColor(Color.WHITE)
-            setPadding(5, 30, 5, 25)
+            setPadding(0, dp(20), 0, dp(5))
+            gravity = Gravity.RIGHT
+            textDirection = View.TEXT_DIRECTION_RTL
         }
-        layout.addView(info)
-
+        infoCard.addView(info)
+        layout.addView(
+            infoCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(25)
+            }
+        )
         codeInput = EditText(this).apply {
             hint = "أدخل رمز الربط من البوت"
             setSingleLine(true)
+            textSize = 16f
+            gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = roundedBackground(cardColor, 12)
         }
-        layout.addView(codeInput)
-
-        val pairButton = Button(this).apply {
-            text = "ربط الجهاز"
-        }
+        layout.addView(
+            codeInput,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(55)
+            ).apply {
+                bottomMargin = dp(15)
+            }
+        )
+        pairButton = createButton("ربط الجهاز")
         layout.addView(pairButton)
-
-        val refreshButton = Button(this).apply {
-            text = "تحديث معلومات الجهاز"
-        }
+        refreshButton = createButton("تحديث معلومات الجهاز")
         layout.addView(refreshButton)
-
         pairButton.setOnClickListener {
             val code = codeInput.text.toString().trim().uppercase()
-
             if (code.isEmpty()) {
-                info.text = "أدخل رمز الربط أولاً."
+                info.text = "يرجى إدخال رمز الربط أولاً."
             } else {
                 pairDevice(code)
             }
         }
-
         refreshButton.setOnClickListener {
             updateDevice()
         }
-
+        val footer = TextView(this).apply {
+            text = "أبو صقر 715  •  Device Manager"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.GRAY)
+            setPadding(0, dp(30), 0, dp(5))
+        }
+        layout.addView(footer)
         setContentView(ScrollView(this).apply {
+            isFillViewport = true
             addView(layout)
         })
-
         showLocalInfo()
-
         if (deviceToken != null) {
             codeInput.isEnabled = false
             scheduleMonitoring()
             updateDevice()
         }
     }
-
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+    private fun roundedBackground(color: Int, radius: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
+    }
+    private fun createButton(label: String): Button {
+        return Button(this).apply {
+            text = label
+            textSize = 16f
+            setTextColor(Color.BLACK)
+            typeface = Typeface.DEFAULT_BOLD
+            background = roundedBackground(goldColor, 12)
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(55)
+            ).apply {
+                bottomMargin = dp(12)
+            }
+        }
+    }
     private fun scheduleMonitoring() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-
         val request =
             PeriodicWorkRequestBuilder<DeviceWorker>(
                 15, TimeUnit.MINUTES
             )
                 .setConstraints(constraints)
                 .build()
-
         WorkManager.getInstance(applicationContext)
             .enqueueUniquePeriodicWork(
                 "device_monitor",
@@ -123,44 +183,39 @@ class MainActivity : Activity() {
                 request
             )
     }
-
-    private fun showLocalInfo() {
-        val batteryManager =
-            getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-
-        val battery = batteryManager.getIntProperty(
-            BatteryManager.BATTERY_PROPERTY_CAPACITY
-        ).coerceIn(0, 100)
-
+    private fun hasInternet(): Boolean {
         val cm = getSystemService(
             Context.CONNECTIVITY_SERVICE
         ) as ConnectivityManager
-
         val network = cm.activeNetwork
         val capabilities = network?.let {
             cm.getNetworkCapabilities(it)
         }
-
-        val internet = capabilities?.hasCapability(
+        return capabilities?.hasCapability(
             NetworkCapabilities.NET_CAPABILITY_INTERNET
         ) == true
-
+    }
+    private fun getBattery(): Int {
+        val batteryManager =
+            getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        return batteryManager.getIntProperty(
+            BatteryManager.BATTERY_PROPERTY_CAPACITY
+        ).coerceIn(0, 100)
+    }
+    private fun showLocalInfo() {
         info.text = """
-            Device Manager
-
             حالة التطبيق: يعمل
             الشركة: ${Build.MANUFACTURER}
             الجهاز: ${Build.MODEL}
-            Android: ${Build.VERSION.RELEASE}
-            البطارية: $battery%
-            الإنترنت: ${if (internet) "متصل" else "غير متصل"}
+            إصدار Android: ${Build.VERSION.RELEASE}
+            البطارية: ${getBattery()}%
+            الإنترنت: ${if (hasInternet()) "متصل" else "غير متصل"}
             حالة الربط: ${if (deviceToken != null) "مرتبط" else "غير مربوط"}
         """.trimIndent()
     }
-
     private fun pairDevice(code: String) {
         info.text = "جارٍ ربط الجهاز..."
-
+        pairButton.isEnabled = false
         Thread {
             try {
                 val data = JSONObject().apply {
@@ -170,147 +225,105 @@ class MainActivity : Activity() {
                     put("manufacturer", Build.MANUFACTURER)
                     put("androidVersion", Build.VERSION.RELEASE)
                 }
-
                 val response = request("/api/pair", data, null)
                 val result = JSONObject(response)
                 val token = result.getString("deviceToken")
-
                 prefs.edit()
                     .putString("device_token", token)
                     .apply()
-
                 deviceToken = token
-
                 scheduleMonitoring()
-
                 runOnUiThread {
                     codeInput.isEnabled = false
+                    pairButton.isEnabled = true
                     showLocalInfo()
-                    info.append("\nتم ربط الجهاز بنجاح ✅")
+                    info.append("\n\nتم ربط الجهاز بنجاح ✅")
                 }
-
                 sendDeviceInfo()
-
             } catch (e: Exception) {
                 runOnUiThread {
+                    pairButton.isEnabled = true
                     info.text = "فشل الربط:\n${e.message}"
                 }
             }
         }.start()
     }
-
     private fun updateDevice() {
         val token = deviceToken
-
         if (token == null) {
             info.text = "اربط الجهاز أولاً باستخدام رمز البوت."
             return
         }
-
+        refreshButton.isEnabled = false
         info.text = "جارٍ تحديث المعلومات..."
-
         Thread {
             try {
                 sendDeviceInfo()
-
                 runOnUiThread {
+                    refreshButton.isEnabled = true
                     showLocalInfo()
-                    info.append("\nحالة الربط: متصل بالخادم ✅")
+                    info.append("\n\nتم تحديث المعلومات بنجاح ✅")
                 }
-
             } catch (e: Exception) {
                 runOnUiThread {
+                    refreshButton.isEnabled = true
                     info.text = "تعذر التحديث:\n${e.message}"
                 }
             }
         }.start()
     }
-
     private fun sendDeviceInfo() {
-        val batteryManager =
-            getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-
-        val battery = batteryManager.getIntProperty(
-            BatteryManager.BATTERY_PROPERTY_CAPACITY
-        ).coerceIn(0, 100)
-
-        val cm = getSystemService(
-            Context.CONNECTIVITY_SERVICE
-        ) as ConnectivityManager
-
-        val network = cm.activeNetwork
-        val capabilities = network?.let {
-            cm.getNetworkCapabilities(it)
-        }
-
-        val internet = capabilities?.hasCapability(
-            NetworkCapabilities.NET_CAPABILITY_INTERNET
-        ) == true
-
         val data = JSONObject().apply {
-            put("battery", battery)
-            put("internet", internet)
+            put("battery", getBattery())
+            put("internet", hasInternet())
             put("model", Build.MODEL)
             put("manufacturer", Build.MANUFACTURER)
             put("androidVersion", Build.VERSION.RELEASE)
         }
-
         request(
             "/api/device/update",
             data,
             deviceToken ?: throw Exception("الجهاز غير مربوط")
         )
     }
-
     private fun request(
         path: String,
         data: JSONObject,
         token: String?
     ): String {
-
         val connection = URL(api + path)
             .openConnection() as HttpURLConnection
-
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 15000
             connection.readTimeout = 15000
             connection.doOutput = true
-
             connection.setRequestProperty(
                 "Content-Type",
                 "application/json"
             )
-
             if (token != null) {
                 connection.setRequestProperty(
                     "Authorization",
                     "Bearer $token"
                 )
             }
-
             connection.outputStream.use {
                 it.write(data.toString().toByteArray(Charsets.UTF_8))
             }
-
             val status = connection.responseCode
-
             val stream = if (status in 200..299) {
                 connection.inputStream
             } else {
                 connection.errorStream
             }
-
             val response = stream?.bufferedReader()?.use {
                 it.readText()
             } ?: ""
-
             if (status !in 200..299) {
                 throw Exception("HTTP $status: $response")
             }
-
             return response
-
         } finally {
             connection.disconnect()
         }
