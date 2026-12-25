@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "251344587483",
+    "project_id": "devicemanager-remote",
+    "storage_bucket": "devicemanager-remote.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:251344587483:android:f3608dd3fe671577a75afe",
+        "android_client_info": {
+          "package_name": "com.devicemanager.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyChTphqpVW-CmFRMNIO8wQ8AHFlIqK5sNY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
