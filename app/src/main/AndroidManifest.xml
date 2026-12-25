@@ -27,7 +27,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Device Manager"
+        android:label="أبو صقر 715"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
 
