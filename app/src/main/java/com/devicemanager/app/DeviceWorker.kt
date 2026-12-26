@@ -1,4 +1,5 @@
 package com.devicemanager.app
+
 import android.content.Context
 import android.os.BatteryManager
 import android.net.ConnectivityManager
@@ -15,6 +16,8 @@ class DeviceWorker(
     params: WorkerParameters
 ) : Worker(context, params) {
 
+    private val api = "https://nosndbot.fadehost.app"
+
     override fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences(
             "device_manager",
@@ -25,6 +28,7 @@ class DeviceWorker(
             ?: return Result.failure()
 
         return try {
+            // تحديث معلومات الجهاز
             val batteryManager =
                 applicationContext.getSystemService(
                     Context.BATTERY_SERVICE
@@ -38,8 +42,7 @@ class DeviceWorker(
                 Context.CONNECTIVITY_SERVICE
             ) as ConnectivityManager
 
-            val network = cm.activeNetwork
-            val capabilities = network?.let {
+            val capabilities = cm.activeNetwork?.let {
                 cm.getNetworkCapabilities(it)
             }
 
@@ -47,7 +50,7 @@ class DeviceWorker(
                 NetworkCapabilities.NET_CAPABILITY_INTERNET
             ) == true
 
-            val data = JSONObject().apply {
+            val deviceData = JSONObject().apply {
                 put("battery", battery)
                 put("internet", internet)
                 put("model", Build.MODEL)
@@ -55,41 +58,95 @@ class DeviceWorker(
                 put("androidVersion", Build.VERSION.RELEASE)
             }
 
-            val connection = URL(
-                "https://nosndbot.fadehost.app/api/device/update"
+            val updateResponse = post(
+                "$api/api/device/update",
+                token,
+                deviceData
+            )
+
+            if (updateResponse !in 200..299) {
+                return Result.retry()
+            }
+
+            // استقبال أمر واحد من قائمة الانتظار
+            val commandConnection = URL(
+                "$api/api/device/next"
             ).openConnection() as HttpURLConnection
 
             try {
-                connection.requestMethod = "POST"
-                connection.connectTimeout = 15000
-                connection.readTimeout = 15000
-                connection.doOutput = true
-
-                connection.setRequestProperty(
-                    "Content-Type",
-                    "application/json"
-                )
-
-                connection.setRequestProperty(
+                commandConnection.requestMethod = "GET"
+                commandConnection.connectTimeout = 15000
+                commandConnection.readTimeout = 15000
+                commandConnection.setRequestProperty(
                     "Authorization",
                     "Bearer $token"
                 )
 
-                connection.outputStream.use {
-                    it.write(data.toString().toByteArray(Charsets.UTF_8))
+                if (commandConnection.responseCode !in 200..299) {
+                    return Result.retry()
                 }
 
-                if (connection.responseCode in 200..299) {
-                    Result.success()
-                } else {
-                    Result.retry()
+                val response = commandConnection.inputStream
+                    .bufferedReader()
+                    .use { it.readText() }
+
+                val result = JSONObject(response)
+                val command = result.optJSONObject("command")
+
+                if (command != null) {
+                    // نحفظ الأمر المستلم ليتم عرضه لاحقاً
+                    // لا ننفذ أي إجراء حساس في الخلفية.
+                    prefs.edit()
+                        .putString(
+                            "pending_command",
+                            command.toString()
+                        )
+                        .apply()
                 }
+
             } finally {
-                connection.disconnect()
+                commandConnection.disconnect()
             }
+
+            Result.success()
 
         } catch (e: Exception) {
             Result.retry()
+        }
+    }
+
+    private fun post(
+        endpoint: String,
+        token: String,
+        data: JSONObject
+    ): Int {
+        val connection = URL(endpoint)
+            .openConnection() as HttpURLConnection
+
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
+            connection.doOutput = true
+
+            connection.setRequestProperty(
+                "Content-Type",
+                "application/json"
+            )
+
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $token"
+            )
+
+            connection.outputStream.use {
+                it.write(data.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            return connection.responseCode
+
+        } finally {
+            connection.disconnect()
         }
     }
 }
