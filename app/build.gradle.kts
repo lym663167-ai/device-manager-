@@ -31,6 +31,4 @@ dependencies {
 
     implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
     implementation("com.google.firebase:firebase-messaging")
-
-    implementation("androidx.core:core-ktx:1.17.0")
 }
