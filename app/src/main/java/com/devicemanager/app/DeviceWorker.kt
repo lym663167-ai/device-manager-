@@ -28,7 +28,6 @@ class DeviceWorker(
             ?: return Result.failure()
 
         return try {
-            // تحديث معلومات الجهاز
             val batteryManager =
                 applicationContext.getSystemService(
                     Context.BATTERY_SERVICE
@@ -68,7 +67,26 @@ class DeviceWorker(
                 return Result.retry()
             }
 
-            // استقبال أمر واحد من قائمة الانتظار
+            // إرسال رمز Firebase للسيرفر
+            val fcmToken = prefs.getString("fcm_token", null)
+
+            if (!fcmToken.isNullOrBlank()) {
+                val fcmData = JSONObject().apply {
+                    put("fcmToken", fcmToken)
+                }
+
+                val fcmResponse = post(
+                    "$api/api/device/fcm-token",
+                    token,
+                    fcmData
+                )
+
+                if (fcmResponse !in 200..299) {
+                    return Result.retry()
+                }
+            }
+
+            // استقبال أمر من قائمة الانتظار
             val commandConnection = URL(
                 "$api/api/device/next"
             ).openConnection() as HttpURLConnection
@@ -94,8 +112,6 @@ class DeviceWorker(
                 val command = result.optJSONObject("command")
 
                 if (command != null) {
-                    // نحفظ الأمر المستلم ليتم عرضه لاحقاً
-                    // لا ننفذ أي إجراء حساس في الخلفية.
                     prefs.edit()
                         .putString(
                             "pending_command",
@@ -103,7 +119,6 @@ class DeviceWorker(
                         )
                         .apply()
                 }
-
             } finally {
                 commandConnection.disconnect()
             }
