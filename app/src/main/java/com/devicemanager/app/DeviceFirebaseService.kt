@@ -1,6 +1,15 @@
 package com.devicemanager.app
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import androidx.work.OneTimeWorkRequestBuilder
@@ -12,6 +21,7 @@ import java.net.HttpURLConnection
 class DeviceFirebaseService : FirebaseMessagingService() {
 
     private val api = "https://nosndbot.fadehost.app"
+    private val channelId = "abu_saqr_notifications"
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
@@ -90,12 +100,73 @@ class DeviceFirebaseService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
 
-        if (message.data["action"] == "refresh") {
-            val request =
-                OneTimeWorkRequestBuilder<DeviceWorker>().build()
+        when (message.data["action"]) {
 
-            WorkManager.getInstance(applicationContext)
-                .enqueue(request)
+            "refresh" -> {
+                val request =
+                    OneTimeWorkRequestBuilder<DeviceWorker>()
+                        .build()
+
+                WorkManager.getInstance(applicationContext)
+                    .enqueue(request)
+            }
+
+            "display_notification" -> {
+                val text = message.data["text"].orEmpty()
+
+                if (text.isNotBlank()) {
+                    showNotification(text)
+                }
+            }
         }
+    }
+
+    private fun showNotification(text: String) {
+
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(
+                "DeviceFirebaseService",
+                "Notification permission not granted"
+            )
+            return
+        }
+
+        val manager = getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as NotificationManager
+
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(
+                channelId,
+                "إشعارات الجهاز",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+
+            manager.createNotificationChannel(channel)
+        }
+
+        val notification =
+            NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("تنبيه الجهاز")
+                .setContentText(text)
+                .setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .bigText(text)
+                )
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setAutoCancel(true)
+                .build()
+
+        NotificationManagerCompat.from(this).notify(
+            System.currentTimeMillis().toInt(),
+            notification
+        )
     }
 }
