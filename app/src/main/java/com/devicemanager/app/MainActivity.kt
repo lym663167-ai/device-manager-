@@ -4,7 +4,6 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.BatteryManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -16,18 +15,19 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.Manifest
-import android.provider.Settings
-import android.content.pm.PackageManager.PERMISSION_GRANTED
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import org.json.JSONObject
-import java.net.URL
-import java.net.HttpURLConnection
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
+import java.net.URL
+import java.net.HttpURLConnection
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     }
 
     private var deviceToken: String? = null
+
     private lateinit var info: TextView
     private lateinit var codeInput: EditText
     private lateinit var pairButton: Button
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
         if (deviceToken != null) {
             codeInput.isEnabled = false
             scheduleMonitoring()
+            refreshFcmToken()
             updateDevice()
         }
     }
@@ -217,7 +219,10 @@ class MainActivity : Activity() {
         }
 
         if (missing.isEmpty()) {
-            prefs.edit().putBoolean("permissions_checked", true).apply()
+            prefs.edit()
+                .putBoolean("permissions_checked", true)
+                .apply()
+
             showLocalInfo()
             return
         }
@@ -263,6 +268,32 @@ class MainActivity : Activity() {
         if (::info.isInitialized) {
             showLocalInfo()
         }
+    }
+
+    private fun refreshFcmToken() {
+
+        FirebaseMessaging.getInstance().token
+            .addOnCompleteListener { task ->
+
+                if (!task.isSuccessful) {
+                    return@addOnCompleteListener
+                }
+
+                val fcmToken = task.result ?: return@addOnCompleteListener
+
+                prefs.edit()
+                    .putString("fcm_token", fcmToken)
+                    .apply()
+
+                if (deviceToken != null) {
+                    val request =
+                        OneTimeWorkRequestBuilder<DeviceWorker>()
+                            .build()
+
+                    WorkManager.getInstance(applicationContext)
+                        .enqueue(request)
+                }
+            }
     }
 
     private fun dp(value: Int): Int {
@@ -403,6 +434,7 @@ class MainActivity : Activity() {
                 deviceToken = token
 
                 scheduleMonitoring()
+                refreshFcmToken()
 
                 runOnUiThread {
                     codeInput.isEnabled = false
@@ -504,7 +536,9 @@ class MainActivity : Activity() {
             }
 
             connection.outputStream.use {
-                it.write(data.toString().toByteArray(Charsets.UTF_8))
+                it.write(
+                    data.toString().toByteArray(Charsets.UTF_8)
+                )
             }
 
             val status = connection.responseCode
